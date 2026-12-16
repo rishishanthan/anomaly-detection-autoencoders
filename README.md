@@ -1,47 +1,34 @@
-# Anomaly Detection with Autoencoders (Dense, LSTM, Conv1D)
+# Anomaly Detection with a Dense Autoencoder (PyTorch)
 
-Three autoencoder variants for detecting anomalies using **reconstruction error**:
-- **Dense AE** for tabular signals
-- **LSTM AE** for sequential data
-- **Conv1D AE** for local temporal patterns
+A fully connected autoencoder that learns the normal shape of an AWS CloudWatch CPU-utilization series from the [Numenta Anomaly Benchmark (NAB)](https://github.com/numenta/NAB), then flags windows it cannot reconstruct well.
 
-The notebook provides a clean, comparative pipeline with reproducible metrics and visual diagnostics.
+## How it works
 
----
+1. **Data.** `realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv` from NAB (included in `NAB/`), standardized with `StandardScaler`.
+2. **Windows.** The series is cut into sliding windows of 48 points.
+3. **Split.** Windows are split at random 70 / 15 / 15 into train, validation and test (seed 42).
+4. **Model.** Encoder 48 → 64 → 8 and decoder 8 → 64 → 48, with ReLU, trained to reconstruct its input (MSE loss, Adam, learning rate 1e-3, 20 epochs).
+5. **Threshold.** Per-window reconstruction error on the training set sets the threshold at mean + 3 standard deviations.
+6. **Flagging.** Any test window above the threshold is flagged as an anomaly.
 
-## 🔍 Approach
-1) **Data prep** (windowing/standardization if time series)
-2) **Train AEs** on normal data (or normal-heavy data)
-3) **Compute reconstruction error** on val/test
-4) **Choose threshold** (e.g., val quantile, Youden’s J, or F1-max)
-5) **Evaluate**: ROC-AUC, PR-AUC, Accuracy, F1; visualize error distributions
-6) **Explain errors**: overlay recon vs. original; error heatmaps
+## Results
 
----
+- Training and validation loss fall steadily over 20 epochs (validation MSE 0.44 at the end), with no sign of overfitting.
+- On the test windows, the model flags about **3.5%** as anomalous.
+- **The flags were not scored against ground truth.** The notebook compares predictions with an all-zero placeholder label, so the printed accuracy (0.965) and precision, recall and F1 (all 0) do not measure detection quality. NAB publishes labeled anomaly windows for this file, and scoring against them is the next step.
 
-## 🧠 Models
-- **Dense AE**: MLP encoder/decoder with bottleneck (e.g., 128→32→128)
-- **LSTM AE**: Encoder LSTM → bottleneck → Decoder LSTM
-- **Conv1D AE**: Temporal conv blocks + upsampling/transposed conv
+## Known limitations and next steps
 
-**Loss:** MSE  
-**Optimizer:** Adam (lr=1e-3)  
-**Regularization:** Dropout/weight decay as needed  
-**Early stopping** on val reconstruction loss
+- **Score against real labels.** Load NAB's labeled windows (`combined_windows.json`) and report precision, recall and the NAB score.
+- **Split by time, not at random.** Overlapping windows split at random let near-identical windows appear in both train and test.
+- **Fit the scaler on training data only,** and tune the threshold on validation (for example by maximizing F1 against labels).
+- **Compare architectures.** LSTM and 1D-convolution autoencoders are natural extensions; this repository currently contains only the dense model.
 
----
+## How to run
 
-## 📌 Insights
-- Picking threshold on validation avoids test leakage
-- LSTM AE shines with temporal drift; Conv1D with local bursts
-- Robust standardization and window size are key hyperparameters
+```bash
+pip install torch scikit-learn pandas numpy matplotlib
+jupyter notebook anomaly-detection-autoencoders.ipynb
+```
 
----
-
-## 📊 Results
-All the results from my run which of test, train, validation reults including data analysis and corellations are in notebook.
-
----
-
-## 📁 Dataset
-The dataset I used in the folder called 'NAB'. There are many other datasets in the folder, which can be tried out for improvement and practice purposes.
+The trained weights are saved in `ae_nab.pt`.
